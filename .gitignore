@@ -1,0 +1,22 @@
+venv/
+models/
+__pycache__/
+Hasil/
+Data latih/
+Traktir/
+sesi/
+unggahan/
+config.php
+kamus.txt
+istilah.txt
+mode.txt
+kabar_fitur.json
+traktir.json
+web.json
+jdmailer.json
+*.cadangan*
+cadangan-*/
+*.wav
+*.mp3
+*.mp4
+*.m4a
