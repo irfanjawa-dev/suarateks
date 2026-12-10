@@ -6,6 +6,7 @@ BASE = Path(__file__).resolve().parent
 KAMUS = BASE / "kamus.txt"
 ISTILAH = BASE / "istilah.txt"
 PILIHAN_MODE = BASE / "mode.txt"
+KOREKSI = BASE / "koreksi.txt"     # koreksi otomatis yang disetujui pengguna:  tulisan salah = tulisan benar
 
 UMUM = "Indonesia Umum"
 BAKU = "Logat Timur/NTT - tulis baku"
@@ -68,6 +69,20 @@ def kamus():
     return urai(_baris(KAMUS))
 
 
+def koreksi():
+    try:
+        return urai(KOREKSI.read_text(encoding="utf-8-sig", errors="replace").splitlines())
+    except OSError:
+        return {}
+
+
+def pisah_istilah(baris):
+    """Daftar nama milik pengguna web boleh berisi 'salah = benar'. -> (nama, koreksi)"""
+    pasangan = urai(baris)
+    nama = [b.strip() for b in baris if b.strip() and "=" not in b and not b.strip().startswith("#")]
+    return nama + list(pasangan.values()), pasangan
+
+
 def baca_mode():
     try:
         mode = PILIHAN_MODE.read_text(encoding="utf-8").strip()
@@ -80,22 +95,29 @@ def simpan_mode(mode):
     PILIHAN_MODE.write_text(mode, encoding="utf-8")
 
 
-def opsi(mode, kata_lain=None, istilah_lain=()):
+def opsi(mode, kata_lain=None, istilah_lain=(), nama_laptop=True):
     """Tambahan untuk Whisper: kata-kata yang perlu diwaspadai saat mendengar.
-    kata_lain dan istilah_lain: tambahan milik pengguna web."""
-    if mode == UMUM:
-        return {}
-    kata = _baris(ISTILAH) + list(istilah_lain)
+
+    Kamus Nama dipakai di semua mode. kata_lain dan istilah_lain: tambahan milik pengguna web.
+    nama_laptop=False untuk file dari web, supaya nama pribadi di laptop tidak muncul di hasil orang lain.
+    Whisper hanya membaca bagian awal daftar yang panjang, jadi nama terbaru ditaruh paling depan.
+    """
+    kata = ((_baris(ISTILAH) if nama_laptop else []) + list(istilah_lain))[::-1]
     if mode == ASLI:
         kata += list({**kamus(), **(kata_lain or {})})
-    return {"hotwords": ", ".join(kata)} if kata else {}
+    return {"hotwords": ", ".join(dict.fromkeys(kata))} if kata else {}
 
 
-def olah(teks, mode, kata_lain=None):
-    """Pada mode tulis baku, ganti kata logat (hanya kata utuh)."""
+def olah(teks, mode, kata_lain=None, koreksi_lain=None, nama_laptop=True):
+    """Terapkan koreksi otomatis (semua mode), lalu pada mode tulis baku ganti kata logat."""
+    teks = ganti_utuh(teks, {**(koreksi() if nama_laptop else {}), **(koreksi_lain or {})})
     if mode != BAKU:
         return teks
-    daftar = {**kamus(), **(kata_lain or {})}
+    return ganti_utuh(teks, {**kamus(), **(kata_lain or {})})
+
+
+def ganti_utuh(teks, daftar):
+    """Ganti hanya kata atau rangkaian kata yang utuh."""
     if not daftar:
         return teks
     pola = r"(?<![\w-])(" + "|".join(re.escape(k) for k in sorted(daftar, key=len, reverse=True)) + r")(?![\w-])"

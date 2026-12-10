@@ -1,5 +1,6 @@
 faster-whisper==1.2.1
 av<17
 qrcode==8.2
+sherpa-onnx==2.0.4
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*

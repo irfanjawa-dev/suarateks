@@ -9,9 +9,10 @@ for dll_dir in NVIDIA.glob("*/bin"):
     os.environ["PATH"] = str(dll_dir) + os.pathsep + os.environ["PATH"]
 
 from faster_whisper import WhisperModel
+from faster_whisper.audio import decode_audio
 
 from dialek import baca_mode, olah, opsi
-from batas import baca_maks, pecah_kata
+from batas import baca_maks, pecah_kata, tepatkan
 
 MODEL = "large-v3-turbo"
 
@@ -46,15 +47,18 @@ def main():
             print(f"File tidak ditemukan: {f}")
             continue
         print(f"\nMemproses: {f.name}")
-        segments, _ = model.transcribe(str(f), language="id", vad_filter=True, condition_on_previous_text=False, word_timestamps=True, **opsi(baca_mode()))
-        segments = pecah_kata(segments, baca_maks())
-        baris = []
+        suara = decode_audio(str(f))
+        segments, _ = model.transcribe(suara, language="id", vad_filter=True, condition_on_previous_text=False, word_timestamps=True, **opsi(baca_mode()))
+        segments = pecah_kata(tepatkan(segments, suara), baca_maks())
+        baris, kata = [], []
         for i, s in enumerate(segments, 1):
+            kata += [w.start * 1000 for w in s.words or []]
             isi = olah(s.text.strip(), baca_mode())
             print(isi)
             baris.append([s.start * 1000, s.end * 1000, isi])
-        from editor import simpan_semua
+        from editor import simpan_kata, simpan_semua
         folder = simpan_semua(f, baris, transkrip_baru=True)
+        simpan_kata(f, kata)
         print(f"\nSelesai. Hasil: {folder}")
 
 

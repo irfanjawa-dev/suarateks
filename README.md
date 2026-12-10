@@ -8,6 +8,10 @@ Memakai [faster-whisper](https://github.com/SYSTRAN/faster-whisper) dan berjalan
 - Versi web: halaman PHP + MySQL; transkripsi tetap dikerjakan komputer Anda.
 - Panel admin: buka/tutup server, link khusus 24 jam, blokir pengguna.
 
+## Mengenali pembicara (opsional)
+Unduh dari [rilis sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases) ke `models/pembicara/`:
+`sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` (ekstrak di situ) dan `wespeaker_en_voxceleb_resnet34.onnx` (ubah nama menjadi `suara.onnx`).
+
 ## Memasang di Windows
 Perlu Python 3.10 ke atas dan FFmpeg. GPU NVIDIA disarankan.
 
