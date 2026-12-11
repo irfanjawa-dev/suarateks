@@ -220,6 +220,21 @@ def kata_ke(kata, jumlah, mulai, akhir, kini, panjang):
     return jumlah - 1
 
 
+def cari_baris(baris, kata, kini, arah):
+    """Nomor baris yang memuat kata (huruf besar/kecil sama saja) dan baris yang harus dibuka.
+
+    arah 1 = berikutnya, -1 = sebelumnya, 0 = mulai dari baris yang sedang dibuka. Sampai ujung, berputar.
+    """
+    kata = kata.lower()
+    ketemu = [i for i, b in enumerate(baris) if kata in b[2].lower()]
+    if not ketemu:
+        return ketemu, None
+    kini = kini or 0
+    if arah < 0:
+        return ketemu, next((i for i in reversed(ketemu) if i < kini), ketemu[-1])
+    return ketemu, next((i for i in ketemu if i >= kini + arah), ketemu[0])
+
+
 class Editor:
     def __init__(self, win, induk=None):
         self.win = win
@@ -338,6 +353,27 @@ class Editor:
         self.kotak.tag_configure("kata", background="#4ade80", foreground="#052e16")
         self.kotak.tag_raise("sel")
 
+        # cari kata; bila ada beberapa tab file, kata yang dicari sama untuk semuanya
+        self.kotak.tag_configure("cari", background="#fde047", foreground="#111111")
+        self.kotak.tag_raise("kata")
+        self.kotak.tag_raise("sel")
+        deret_cari = ttk.Frame(win, padding=(8, 0, 8, 6))
+        deret_cari.pack(fill="x")
+        ttk.Label(deret_cari, text="🔍 Cari (Ctrl+F):").pack(side="left")
+        self.dicari = induk.dicari if induk else tk.StringVar(win)
+        self.isian_cari = ttk.Entry(deret_cari, textvariable=self.dicari, width=28)
+        self.isian_cari.pack(side="left", padx=6)
+        ttk.Button(deret_cari, text="▲ Sebelumnya", command=lambda: self.cari_kata(-1)).pack(side="left")
+        ttk.Button(deret_cari, text="▼ Berikutnya", command=lambda: self.cari_kata(1)).pack(side="left", padx=6)
+        self.hasil_cari = ttk.Label(deret_cari, text="")
+        self.hasil_cari.pack(side="left")
+        # hanya tab yang sedang dibuka yang ikut bergerak saat kata diketik
+        self.jejak_cari = self.dicari.trace_add(
+            "write", lambda *_: (self.induk is None or self.induk.aktif() is self) and self.cari_kata(0))
+        self.isian_cari.bind("<Return>", lambda e: self.cari_kata(1) or "break")
+        self.isian_cari.bind("<Shift-Return>", lambda e: self.cari_kata(-1) or "break")
+        self.isian_cari.bind("<Escape>", lambda e: self.dicari.set(""))
+
         # gabung baris
         self.memilih = False
         self.dipilih = None   # (baris pertama, baris terakhir); selalu berurutan
@@ -386,7 +422,7 @@ class Editor:
         self.kotak.bind("<Key>", self.lepas, add="+")
         atas_sendiri = win.winfo_toplevel()
         for tombol_cepat, aksi in (("<F5>", self.putar_baris), ("<Control-s>", self.simpan),
-                                   ("<Control-z>", self.undo), ("<F8>", self.sudah_benar), ("<F6>", self.ganti_pembicara), ("<Control-Return>", self.pisah), ("<Control-y>", self.redo)):
+                                   ("<Control-z>", self.undo), ("<F8>", self.sudah_benar), ("<F6>", self.ganti_pembicara), ("<Control-Return>", self.pisah), ("<Control-y>", self.redo), ("<Control-f>", self.ke_cari)):
             def jalankan(_, aksi=aksi):
                 if self.win.winfo_exists() and self.win.winfo_ismapped():
                     aksi()
@@ -673,8 +709,69 @@ class Editor:
             self.aktif = int(pilih[0])
             self.kotak.delete("1.0", "end")
             self.kotak.insert("1.0", self.baris[self.aktif][2])
+            self.tandai_cari()
             if self.mundur:
                 self.mundur[-1][3] = False
+
+    def ke_cari(self):
+        self.isian_cari.focus_set()
+        self.isian_cari.select_range(0, "end")
+
+    def cari_kata(self, arah):
+        kata = self.dicari.get().strip()
+        if not kata:
+            self.info_cari()
+            return
+        self.catat()
+        ketemu, n = cari_baris(self.baris, kata, self.aktif, arah)
+        if arah and self.induk:
+            # hasil di tab ini sudah habis ke arah itu: lanjut ke tab lain yang memuat kata
+            kini = self.aktif or 0
+            habis = n is None or (n <= kini if arah > 0 else n >= kini)
+            if habis and self.induk.cari_di_tab_lain(self, kata, arah):
+                return
+        if n is None:
+            self.info_cari()
+        else:
+            self.ke_hasil(n)
+
+    def ke_hasil(self, n):
+        self.lepas()    # sorotan berhenti mengikuti suara supaya tidak langsung pindah lagi
+        self.tabel.selection_set(str(n))
+        self.tabel.see(str(n))
+        if n != self.aktif:
+            self.pindah()
+        self.info_cari()
+
+    def info_cari(self):
+        """Warnai kata yang dicari dan tulis jumlah hasil, termasuk yang ada di tab lain."""
+        self.tandai_cari()
+        kata = self.dicari.get().strip()
+        if not kata:
+            self.hasil_cari.config(text="")
+            return
+        ketemu = cari_baris(self.baris, kata, None, 0)[0]
+        lain = sum(len(cari_baris(e.baris, kata, None, 0)[0])
+                   for e in self.induk.daftar if e is not self) if self.induk else 0
+        if not ketemu:
+            teks = "Tidak ada di file ini" if lain else "Tidak ditemukan"
+        elif self.aktif in ketemu:
+            teks = f"{ketemu.index(self.aktif) + 1} dari {len(ketemu)} baris"
+        else:
+            teks = f"{len(ketemu)} baris"
+        if lain:
+            teks += f"  ·  {lain} di tab lain (▼)"
+        self.hasil_cari.config(text=teks)
+
+    def tandai_cari(self):
+        """Beri warna kuning pada kata yang dicari di kotak teks."""
+        self.kotak.tag_remove("cari", "1.0", "end")
+        kata = self.dicari.get().strip()
+        if not kata:
+            return
+        teks = self.kotak.get("1.0", "end-1c")
+        for m in re.finditer(re.escape(kata), teks, re.I):
+            self.kotak.tag_add("cari", f"1.0+{m.start()}c", f"1.0+{m.end()}c")
 
     def catat(self):
         if self.aktif is None:
@@ -1248,6 +1345,7 @@ class EditorBanyak:
         self.buku = ttk.Notebook(win)
         self.buku.pack(fill="both", expand=True)
         self.daftar = []
+        self.dicari = tk.StringVar(win)    # satu pencarian untuk semua tab
         self.baru()
         self.buku.bind("<<NotebookTabChanged>>", self.pindah_tab)
         self.segarkan_judul()
@@ -1290,6 +1388,7 @@ class EditorBanyak:
             if jam:
                 e.win.after_cancel(jam)
         e.tutup_audio()
+        self.dicari.trace_remove("write", e.jejak_cari)
         self.daftar.remove(e)
         self.buku.forget(e.win)
         e.win.destroy()
@@ -1311,6 +1410,21 @@ class EditorBanyak:
             if e is not aktif:
                 e.berhenti()
         aktif.tampil_total()
+        aktif.info_cari()
+
+    def cari_di_tab_lain(self, dari, kata, arah):
+        """Buka tab berikutnya (atau sebelumnya) yang memuat kata. Salah bila tidak ada."""
+        k = self.daftar.index(dari)
+        for langkah in range(1, len(self.daftar)):
+            e = self.daftar[(k + arah * langkah) % len(self.daftar)]
+            e.catat()
+            ketemu = cari_baris(e.baris, kata, None, 0)[0]
+            if ketemu:
+                self.buku.select(e.win)
+                e.ke_hasil(ketemu[0 if arah > 0 else -1])
+                e.isian_cari.focus_set()
+                return True
+        return False
 
     def segarkan_judul(self):
         for e in self.daftar:

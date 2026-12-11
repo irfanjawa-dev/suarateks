@@ -14,6 +14,7 @@ Gratis, dan di aplikasi desktop rekaman Anda diproses di komputer sendiri, tidak
 | **Subtitle siap pakai** | File `.srt` untuk CapCut dan Premiere Pro, juga naskah `.txt`. |
 | **Mengenali pembicara** | Tiap orang diberi tanda dan warna, plus file subtitle terpisah per orang. |
 | **Dengar & Perbaiki** | Putar per baris, blok hijau mengikuti kata, gabung atau pisah baris, Undo/Redo. |
+| **Cari kata** | Satu pencarian untuk semua file yang terbuka, loncat dari hasil ke hasil. |
 | **Kamus Nama** | Nama orang dan lembaga yang Anda betulkan diingat untuk transkrip berikutnya. |
 | **Koreksi otomatis** | Kata yang sering salah dengar bisa diganti sendiri (`salah = benar`). |
 | **Potong audio/video** | Buang bagian yang tidak perlu. Rekaman asli tidak diubah. |

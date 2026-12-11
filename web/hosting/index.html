@@ -68,6 +68,11 @@ input[type=range]{width:100%;accent-color:var(--main)}
 .baris.orang3,.kartu.orang3{border-left:4px solid #2e9e4f}
 .baris.orang4,.kartu.orang4{border-left:4px solid #b0489c}
 mark.kata{background:#4ade80;color:#052e16;border-radius:4px;box-shadow:0 0 0 2px #4ade80}
+mark.cari{background:#fde047;color:#111827;border-radius:3px}
+.alatcari{display:flex;gap:6px;align-items:center;position:sticky;z-index:2;background:var(--bg);padding:4px 0}
+.alatcari input{flex:1;min-width:0;background:var(--w);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:500 14px inherit;font-family:inherit;color:var(--ink)}
+.alatcari .mu{white-space:nowrap;font-size:12px}
+.temu{background:#fde047;color:#111827;border-radius:8px;padding:0 6px;font-size:11px}
 .namabaru{width:100%;max-width:340px;max-height:80vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .namabaru label{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px;min-height:32px}
 .namabaru .btn{flex:none}
@@ -813,8 +818,15 @@ function gambarEditor() {
   $('#app').innerHTML = kepala(ED.nama, 'hasil', '<button data-k="hasil">Unduh</button>') + `<main style="gap:8px">
     ${tabFile()}
     ${ED.gabung ? '' : '<div class="deret"><button class="btn main kecil" id="g_mulai">☐ Gabung Baris</button></div>'}
+    <div class="alatcari"><input type="search" id="cari" placeholder="🔍 Cari kata..." aria-label="Cari kata" value="${esc(CARI)}"><span class="mu" id="cari_hasil"></span><button class="btn kecil" id="cari_atas" aria-label="Hasil sebelumnya">▲</button><button class="btn kecil" id="cari_bawah" aria-label="Hasil berikutnya">▼</button></div>
     ${daftar}</main><footer>${bawah}</footer>`;
   pasangTab();
+  $('.alatcari').style.top = $('header').offsetHeight + 'px';
+  $('#cari').oninput = e => { CARI = e.target.value; cariKata(0); };
+  $('#cari').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); cariKata(e.shiftKey ? -1 : 1); } };
+  $('#cari_atas').onclick = () => cariKata(-1);
+  $('#cari_bawah').onclick = () => cariKata(1);
+  tandaiCari();
 
   document.querySelectorAll('.baris').forEach(el => el.onclick = () => {
     const i = +el.dataset.i;
@@ -893,6 +905,59 @@ function pilihBaris(i, gulir) {
   if (k) k.value = ED.baris[i][2];
   if (gulir) document.querySelector(`.baris[data-i="${i}"]`)?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
 }
+/* ---------- cari kata ---------- */
+let CARI = '';   // satu pencarian untuk semua tab file
+const fileSelesai = () => S.tugas.filter(t => t.status === 'selesai').map(t => t.id);
+function barisFile(id) {
+  if (id === ED.id) return ED.baris;
+  if (BUKA[id]) return BUKA[id].baris;
+  try { const b = JSON.parse(localStorage.getItem('st_hasil_' + id)); if (b) return b; } catch (e) {}
+  return S.tugas.find(t => t.id === id)?.hasil || [];
+}
+function barisCocok(baris = ED.baris) {
+  const q = CARI.trim().toLowerCase();
+  return q ? baris.map((b, i) => b[2].toLowerCase().includes(q) ? i : -1).filter(i => i >= 0) : [];
+}
+function tandaiCari() {
+  const q = CARI.trim(), pola = q && new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+  document.querySelectorAll('.baris').forEach(el => {
+    const t = ED.baris[+el.dataset.i][2];
+    el.querySelector('.teks').innerHTML = pola ? t.split(pola).map((p, n) => n % 2 ? `<mark class="cari">${esc(p)}</mark>` : esc(p)).join('') : esc(t);
+  });
+  let lain = 0;   // hasil di file lain, ditulis juga di tombol tab-nya
+  document.querySelectorAll('[data-tab]').forEach(b => {
+    b.querySelector('.temu')?.remove();
+    const n = barisCocok(barisFile(+b.dataset.tab)).length;
+    if (n) b.insertAdjacentHTML('beforeend', ` <span class="temu">${n}</span>`);
+    if (+b.dataset.tab !== ED.id) lain += n;
+  });
+  const ketemu = barisCocok(), n = ketemu.indexOf(ED.aktif);
+  const info = $('#cari_hasil');
+  if (info) info.textContent = !q ? '' : !ketemu.length ? (lain ? 'Di file lain ▼' : 'Tidak ada') : (n < 0 ? ketemu.length + ' baris' : `${n + 1}/${ketemu.length}`);
+}
+function bukaBaris(i) {
+  audio.pause(); digeser = false;
+  if (ED.gabung) ED.aktif = i; else pilihBaris(i);
+  sorotKata();
+  if (!ED.gabung && audio.getAttribute('src')) audio.currentTime = ED.baris[i][0] / 1000;
+  document.querySelector(`.baris[data-i="${i}"]`)?.scrollIntoView({block: 'center'});
+  tandaiCari();
+}
+// arah 1 = berikutnya, -1 = sebelumnya, 0 = mulai dari baris yang sedang dibuka
+function cariKata(arah) {
+  const ketemu = barisCocok();
+  let i = arah < 0 ? [...ketemu].reverse().find(i => i < ED.aktif) : ketemu.find(i => i >= ED.aktif + arah);
+  if (i === undefined && arah && CARI.trim()) {   // habis di file ini: lanjut ke file lain yang memuat kata
+    const ids = fileSelesai(), k = ids.indexOf(ED.id);
+    for (let s = 1; s < ids.length; s++) {
+      const id = ids[((k + arah * s) % ids.length + ids.length) % ids.length];
+      const c = barisCocok(barisFile(id));
+      if (c.length) { bukaHasil(id, 'editor'); bukaBaris(c[arah < 0 ? c.length - 1 : 0]); return; }
+    }
+  }
+  i ??= arah < 0 ? ketemu[ketemu.length - 1] : ketemu[0];
+  if (i === undefined) tandaiCari(); else bukaBaris(i);
+}
 function label() { const j = $('#jeda'); if (j) j.textContent = audio.paused ? '⏯ Lanjutkan' : '⏸ Berhenti'; }
 function posisi() {
   if (!$('#geser') || !isFinite(audio.duration)) return;
@@ -917,7 +982,7 @@ let sedangSorot = null;   // elemen yang sedang diberi blok
 let digeser = false;      // audio dimajukan/dimundurkan saat berhenti: blok tetap ditampilkan di titik itu
 function sorotKata() {
   const el = S.layar === 'editor' && (!audio.paused || digeser) && !ED.gabung ? document.querySelector(`.baris[data-i="${ED.aktif}"] .teks`) : null;
-  if (sedangSorot && sedangSorot !== el) { sedangSorot.textContent = sedangSorot.textContent; sedangSorot = null; }
+  if (sedangSorot && sedangSorot !== el) { sedangSorot.textContent = sedangSorot.textContent; sedangSorot = null; if (CARI) tandaiCari(); }
   if (el) {
     const [a, z, teks] = ED.baris[ED.aktif], kini = audio.currentTime * 1000;
     const isi = orangDari(teks)[1], kata = isi.split(/\s+/).filter(Boolean);
