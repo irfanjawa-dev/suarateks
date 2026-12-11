@@ -13,7 +13,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-AKAR = Path(__file__).resolve().parent.parent   # D:\Whisper
+AKAR = Path(__file__).resolve().parent.parent   # folder aplikasi
 sys.path.insert(0, str(AKAR))
 sys.path.insert(0, str(AKAR / "web"))
 from aman import baca_audio, buka_url, nota_sah  # noqa: E402

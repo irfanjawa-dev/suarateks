@@ -167,6 +167,37 @@ def simpan_semua(media, baris, transkrip_baru=False):
     return folder
 
 
+def baca_tujuan(media):
+    """Folder lain pilihan pengguna untuk rekaman ini. None = belum pernah ditanya, "" = folder bawaan saja."""
+    try:
+        return (folder_hasil(media) / "Arsip" / "tujuan.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def simpan_tujuan(media, tujuan):
+    arsip = folder_hasil(media) / "Arsip"
+    arsip.mkdir(parents=True, exist_ok=True)
+    (arsip / "tujuan.txt").write_text(tujuan, encoding="utf-8")
+
+
+def salin_hasil(media):
+    """Salin subtitle dan naskah ke folder pilihan. Mengembalikan folder itu, atau "" bila tidak dipilih."""
+    tujuan = baca_tujuan(media)
+    if not tujuan:
+        return ""
+    folder = folder_hasil(media)
+    Path(tujuan).mkdir(parents=True, exist_ok=True)
+    akhiran = ["subtitle.srt", "naskah.txt", "naskah waktu.txt"] + [f"subtitle pembicara {n}.srt" for n in range(1, 10)]
+    for a in akhiran:
+        berkas = f"{folder.name} - {a}"
+        if (folder / berkas).exists():
+            shutil.copy(folder / berkas, Path(tujuan) / berkas)
+        elif "pembicara" in a:   # pembicaranya sudah tidak ada: buang salinan lamanya
+            (Path(tujuan) / berkas).unlink(missing_ok=True)
+    return tujuan
+
+
 def simpan_kata(media, kata):
     """Waktu mulai tiap kata (milidetik), untuk sorotan per kata saat rekaman diputar."""
     arsip = folder_hasil(media) / "Arsip"
@@ -359,6 +390,8 @@ class Editor:
         self.kotak.tag_raise("sel")
         deret_cari = ttk.Frame(win, padding=(8, 0, 8, 6))
         deret_cari.pack(fill="x")
+        ttk.Button(deret_cari, text="📁 Folder simpan", command=self.ganti_tujuan).pack(side="right")
+        self.jendela_tujuan = None
         ttk.Label(deret_cari, text="🔍 Cari (Ctrl+F):").pack(side="left")
         self.dicari = induk.dicari if induk else tk.StringVar(win)
         self.isian_cari = ttk.Entry(deret_cari, textvariable=self.dicari, width=28)
@@ -1100,6 +1133,10 @@ class Editor:
         self.catat()
         sebelum = list(self.tersimpan)
         try:
+            if baca_tujuan(self.media) is None:     # simpan pertama: tanya foldernya
+                pilihan = self.tanya_tujuan()
+                if pilihan is not None:
+                    simpan_tujuan(self.media, pilihan)
             simpan_semua(self.media, self.baris)
         except OSError as e:
             messagebox.showerror("Gagal menyimpan", str(e), parent=self.win)
@@ -1109,11 +1146,77 @@ class Editor:
         if self.mundur:
             self.mundur[-1][3] = False
         self.status.config(text="Tersimpan")
+        self.salin_ke_tujuan()
         if tanya:
             temuan = nama.calon(sebelum, self.tersimpan, nama.kata_biasa(sebelum + self.tersimpan))
             baru, ganti = nama.saring(temuan), nama.pasangan(temuan)
             if baru or ganti:
                 self.tawarkan_nama(baru, ganti)
+
+    def salin_ke_tujuan(self):
+        try:
+            tujuan = salin_hasil(self.media)
+        except OSError as e:
+            messagebox.showwarning(
+                "Folder pilihan tidak bisa dipakai",
+                f"Hasil sudah tersimpan di folder bawaan, tetapi tidak bisa disalin ke:\n{baca_tujuan(self.media)}\n\n{e}"
+                "\n\nPilih folder lain lewat tombol 📁 Folder simpan.", parent=self.win)
+            return
+        if tujuan:
+            self.status.config(text=f"Tersimpan, juga di folder {Path(tujuan).name or tujuan}")
+
+    def ganti_tujuan(self):
+        if not self.media:
+            return
+        pilihan = self.tanya_tujuan()
+        if pilihan is None:
+            return
+        simpan_tujuan(self.media, pilihan)
+        if not (folder_hasil(self.media) / f"{folder_hasil(self.media).name} - subtitle.srt").exists():
+            return
+        self.status.config(text="Folder simpan: bawaan")
+        self.salin_ke_tujuan()    # hasil yang terakhir disimpan langsung disalin
+
+    def tanya_tujuan(self):
+        """Tanya di mana hasil disimpan. "" = bawaan saja, alamat = folder lain, None = jendela ditutup."""
+        j = self.jendela_tujuan = tk.Toplevel(self.win)
+        j.title("Simpan hasil di mana?")
+        j.transient(self.win.winfo_toplevel())
+        j.resizable(False, False)
+        isi = ttk.Frame(j, padding=16)
+        isi.pack(fill="both", expand=True)
+        ttk.Label(isi, wraplength=520, justify="left",
+                  text=f"Subtitle dan naskah \"{self.media.name}\" mau disimpan di mana?\n\n"
+                       f"Folder bawaan:\n{folder_hasil(self.media)}\n\n"
+                       "Bila memilih folder lain, hasilnya disimpan di sana (salinan di folder bawaan tetap ada). "
+                       "Pilihan ini diingat untuk rekaman ini.").pack(anchor="w")
+        jawab = [None]
+
+        def bawaan():
+            jawab[0] = ""
+            j.destroy()
+
+        def lain():
+            folder = filedialog.askdirectory(parent=j, title="Pilih folder untuk hasil")
+            if folder:      # batal memilih: jendela ini tetap terbuka
+                jawab[0] = str(Path(folder))
+                j.destroy()
+
+        deret = ttk.Frame(isi)
+        deret.pack(fill="x", pady=(14, 0))
+        ttk.Button(deret, text="📁 Pilih folder lain...", command=lain).pack(side="left")
+        ttk.Button(deret, text="Pakai folder bawaan", command=bawaan).pack(side="left", padx=8)
+        j.pilih_lain, j.pakai_bawaan = lain, bawaan
+        warnai(j)
+        j.update_idletasks()
+        atas = self.win.winfo_toplevel()
+        x = atas.winfo_rootx() + (atas.winfo_width() - j.winfo_reqwidth()) // 2
+        y = atas.winfo_rooty() + (atas.winfo_height() - j.winfo_reqheight()) // 3
+        j.geometry(f"+{max(0, x)}+{max(0, y)}")
+        j.wait_visibility()
+        j.grab_set()
+        self.win.wait_window(j)
+        return jawab[0]
 
     def panen_nama(self):
         """Kumpulkan nama dari semua perbaikan yang pernah dibuat, di semua rekaman."""
@@ -1246,6 +1349,9 @@ class Editor:
 
     def buka_folder(self):
         folder = folder_hasil(self.media) if self.media else HASIL
+        tujuan = baca_tujuan(self.media) if self.media else None
+        if tujuan and Path(tujuan).is_dir():
+            folder = Path(tujuan)
         if not folder.exists():
             folder = HASIL
         folder.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,4 @@
-"""Tampilan jendela untuk Whisper. Dibuka lewat Aplikasi Whisper.bat"""
+"""Tampilan jendela untuk Whisper. Dibuka lewat Aplikasi SuaraTeks.bat"""
 import os
 import queue
 import sys
@@ -164,20 +164,24 @@ class Aplikasi:
                     srt.append(f"{i}\n{waktu(s.start)} --> {waktu(s.end)}\n{isi}\n")
                     bagian = min(1, s.end / info.duration)
                     self.antrean.put(("teks", isi, (n + bagian) / len(files) * 100))
-                from editor import baca_srt, simpan_kata, simpan_semua
+                from editor import baca_srt, salin_hasil, simpan_kata, simpan_semua
                 import tempfile
                 with tempfile.TemporaryDirectory() as tmp:
                     sementara = Path(tmp) / "a.srt"
                     sementara.write_text("\n".join(srt), encoding="utf-8")
                     simpan_semua(file, baca_srt(sementara), transkrip_baru=True)
                     simpan_kata(file, kata)
+                try:    # transkrip ulang: perbarui juga folder pilihan pengguna
+                    salin_hasil(file)
+                except OSError as e:
+                    self.antrean.put(("teks", f"(Tidak bisa menyalin ke folder pilihan: {e})", (n + 1) / len(files) * 100))
                 self.antrean.put(("file", n, "Selesai" if teks else "Tanpa suara"))
             except Exception as e:
                 # satu file rusak tidak menghentikan antrean
                 gagal.append(f"{file.name}: {e}")
                 self.antrean.put(("file", n, "GAGAL"))
             self.antrean.put(("teks", "", (n + 1) / len(files) * 100))
-        pesan = f"Selesai: {len(files) - len(gagal)} dari {len(files)} file. Hasil ada di D:/Whisper/Hasil (tombol Buka Folder)."
+        pesan = f"Selesai: {len(files) - len(gagal)} dari {len(files)} file. Hasil ada di folder Hasil (tombol Buka Folder)."
         self.antrean.put(("selesai", pesan))
         if gagal:
             self.antrean.put(("error", "\n\n".join(gagal)))
